@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NBA : probabilités</title>
+<style>
+body{margin:0;padding:14px;background:#0d1117;color:#e6edf3;font-family:system-ui,sans-serif}
+h1{font-size:20px;margin:0 0 6px}
+p{color:#9da7b3;font-size:13px;margin:4px 0 12px}
+.carte{background:#161b22;border:1px solid #30363d;border-radius:12px;padding:14px;margin-bottom:12px}
+.heure{color:#9da7b3;font-size:12px}
+.titre{font-weight:700;margin:6px 0 10px}
+.ligne{display:flex;justify-content:space-between;gap:8px;font-size:14px;margin:4px 0}
+input{width:70px;background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:5px;font-size:14px}
+.res{font-size:14px;color:#58a6ff;margin:4px 0 8px}
+</style>
+</head>
+<body>
+<h1>NBA : probabilités</h1>
+<p>Calculées à partir des cotes DraftKings (via ESPN). Ce sont des probabilités, pas des certitudes. Ne mise jamais un argent dont tu as besoin.</p>
+<div id="liste">Chargement...</div>
+<script>
+const SUPABASE_URL = "COLLE_ICI_L_ADRESSE_SUPABASE";
+const CLE_ANON = "COLLE_ICI_LA_CLE_ANON";
+const SD_ECART = 12.8, SD_TOTAL = 18.0;
+const NOMS = {atl:"Atlanta",bkn:"Brooklyn",bos:"Boston",cha:"Charlotte",chi:"Chicago",cle:"Cleveland",dal:"Dallas",den:"Denver",det:"Detroit",gs:"Golden State",hou:"Houston",ind:"Indiana",lac:"LA Clippers",lal:"LA Lakers",mem:"Memphis",mia:"Miami",mil:"Milwaukee",min:"Minnesota",no:"New Orleans",ny:"New York",okc:"Oklahoma City",orl:"Orlando",phi:"Philadelphie",phx:"Phoenix",por:"Portland",sa:"San Antonio",sac:"Sacramento",tor:"Toronto",utah:"Utah",wsh:"Washington"};
+
+function phi(z){
+  const t = 1/(1+0.2316419*Math.abs(z));
+  const q = 0.3989423*Math.exp(-z*z/2)*t*(0.3193815+t*(-0.3565638+t*(1.781478+t*(-1.821256+t*1.330274))));
+  return z>0 ? 1-q : q;
+}
+const pct = p => Math.round(p*100)+" %";
+function plusDe(attendu, seuil, sd){
+  const s = Number.isInteger(seuil) ? seuil+0.5 : seuil;
+  return phi((attendu-s)/sd);
+}
+function moinsDe(attendu, seuil, sd){
+  const s = Number.isInteger(seuil) ? seuil-0.5 : seuil;
+  return phi((s-attendu)/sd);
+}
+function bloc(parent, classe, texte){
+  const e = document.createElement("div");
+  e.className = classe;
+  e.textContent = texte || "";
+  parent.appendChild(e);
+  return e;
+}
+function reglage(carte, titre, depart, calcul){
+  const l = bloc(carte, "ligne");
+  bloc(l, "", titre);
+  const champ = document.createElement("input");
+  champ.type = "number";
+  champ.step = "0.5";
+  champ.value = depart;
+  l.appendChild(champ);
+  const res = bloc(carte, "res");
+  const maj = () => {
+    const v = parseFloat(champ.value);
+    res.textContent = isNaN(v) ? "" : calcul(v) + (Math.abs(v-depart)>15 ? " (hors zone testée)" : "");
+  };
+  champ.addEventListener("input", maj);
+  maj();
+}
+function afficher(m){
+  const carte = bloc(document.getElementById("liste"), "carte");
+  const dom = NOMS[m.home] || m.home, ext = NOMS[m.away] || m.away;
+  bloc(carte, "heure", new Date(m.tipoff).toLocaleString("fr-FR",{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}));
+  bloc(carte, "titre", ext+" à "+dom);
+  if(m.line_margin===null || m.line_total===null){
+    bloc(carte, "heure", "Cotes pas encore publiées");
+    return;
+  }
+  const e = Number(m.line_margin), t = Number(m.line_total);
+  const p = phi(e/SD_ECART);
+  bloc(carte, "ligne", "Vainqueur : "+dom+" "+pct(p)+", "+ext+" "+pct(1-p));
+  const favori = e>=0 ? dom : ext;
+  reglage(carte, favori+" gagne de plus de", Math.abs(e), v => pct(plusDe(Math.abs(e), v, SD_ECART)));
+  reglage(carte, "Total de points", t, v => "Plus de "+v+" : "+pct(plusDe(t,v,SD_TOTAL))+" | Moins : "+pct(moinsDe(t,v,SD_TOTAL)));
+}
+async function charger(){
+  const liste = document.getElementById("liste");
+  const entetes = {apikey: CLE_ANON};
+  if(CLE_ANON.startsWith("eyJ")) entetes.Authorization = "Bearer "+CLE_ANON;
+  try{
+    const r = await fetch(SUPABASE_URL.replace(/\/+$/,"")+"/rest/v1/nba_upcoming?select=*&order=tipoff&tipoff=gte."+new Date().toISOString(), {headers: entetes});
+    if(!r.ok) throw new Error("erreur "+r.status);
+    const matchs = await r.json();
+    liste.textContent = matchs.length ? "" : "Aucun match à venir.";
+    matchs.forEach(afficher);
+  }catch(err){
+    liste.textContent = "Impossible de charger : "+err.message;
+  }
+}
+charger();
+</script>
+</body>
+</html>
